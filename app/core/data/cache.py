@@ -1,18 +1,36 @@
 import logging
 import os
+import re
+from pathlib import Path
 import pandas as pd
 from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
 
 CACHE_DIR = "data_cache"
+_SAFE_SYMBOL_RE = re.compile(r"[^A-Za-z0-9.\^_-]+")
 
 
 # =========================
 # PATH
 # =========================
+def _sanitize_symbol(symbol: str) -> str:
+    """Strip path separators and unsafe characters from cache symbol names."""
+    cleaned = os.path.basename(str(symbol or "").strip())
+    cleaned = cleaned.replace("..", "")
+    cleaned = _SAFE_SYMBOL_RE.sub("_", cleaned).strip("._")
+    if not cleaned:
+        raise ValueError("Invalid cache symbol")
+    return cleaned
+
+
 def get_cache_path(symbol):
-    return os.path.join(CACHE_DIR, f"{symbol}.csv")
+    safe_symbol = _sanitize_symbol(symbol)
+    cache_root = Path(CACHE_DIR).resolve()
+    target = (cache_root / f"{safe_symbol}.csv").resolve()
+    if not target.is_relative_to(cache_root):
+        raise ValueError(f"Unsafe cache path for symbol: {symbol}")
+    return str(target)
 
 
 # =========================
