@@ -15,6 +15,9 @@ class Portfolio:
         price = float(price)
         signal = int(signal)
 
+        if not np.isfinite(price) or price <= 0:
+            return
+
     # =========================
     # 🔥 EXECUTE SIGNAL
     # =========================

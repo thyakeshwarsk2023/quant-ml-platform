@@ -18,7 +18,7 @@ class RSIStrategy(Strategy):
         avg_gain = gain.rolling(self.period).mean()
         avg_loss = loss.rolling(self.period).mean()
 
-        rs = avg_gain / avg_loss
+        rs = avg_gain / (avg_loss + 1e-9)
         rsi = 100 - (100 / (1 + rs))
 
         return rsi
