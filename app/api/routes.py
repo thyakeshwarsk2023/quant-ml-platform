@@ -3,6 +3,7 @@ from fastapi import (
     Depends,
     HTTPException,
     Query,
+    Request,
 )
 
 from sqlalchemy.orm import Session
@@ -10,9 +11,11 @@ from sqlalchemy import text, insert
 from app.models.backtest import EquityCurve
 
 import json
+import time
 import traceback
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from app.db.session import (
@@ -113,6 +116,31 @@ scan_jobs = TTLCache(maxsize=50, ttl=3600)
 _leaderboard_cache = {"data": None, "timestamp": 0.0}
 _leaderboard_lock = threading.Lock()
 LEADERBOARD_TTL_SECONDS = 60.0
+
+# Bounded executor and rate limit for backtest runs (protect DB pool & 512MB RAM)
+_backtest_executor = ThreadPoolExecutor(max_workers=2)
+_backtest_rate_lock = threading.Lock()
+_backtest_requests: dict[str, list[float]] = {}
+BACKTEST_RATE_LIMIT = 5
+BACKTEST_RATE_WINDOW = 60.0
+
+
+def _check_backtest_rate_limit(client_ip: str) -> None:
+    """Allow at most BACKTEST_RATE_LIMIT backtests per BACKTEST_RATE_WINDOW seconds per IP."""
+    now = time.time()
+    with _backtest_rate_lock:
+        timestamps = [
+            ts for ts in _backtest_requests.get(client_ip, [])
+            if now - ts < BACKTEST_RATE_WINDOW
+        ]
+        if len(timestamps) >= BACKTEST_RATE_LIMIT:
+            _backtest_requests[client_ip] = timestamps
+            raise HTTPException(
+                status_code=429,
+                detail="Rate limit exceeded. Please wait before starting another backtest.",
+            )
+        timestamps.append(now)
+        _backtest_requests[client_ip] = timestamps
 
 
 # =========================
@@ -274,11 +302,15 @@ def stock_analytics(
 # =========================
 # 🚀 RUN BACKTEST
 # =========================
-@router.get("/run-backtest")
+@router.post("/run-backtest")
+@router.get("/run-backtest", deprecated=True)
 def start_backtest(
+    request: Request,
     symbol: str = Query(..., min_length=1, max_length=20, pattern=r"^[A-Za-z0-9\.\^_\-]+$"),
     db: Session = Depends(get_db)
 ):
+    client_ip = request.client.host if request.client else "unknown"
+    _check_backtest_rate_limit(client_ip)
 
     result = db.execute(text("""
         INSERT INTO backtest_runs (
@@ -493,10 +525,7 @@ def start_backtest(
 
             local_db.close()
 
-    threading.Thread(
-        target=run_job,
-        daemon=True
-    ).start()
+    _backtest_executor.submit(run_job)
 
     return {
 

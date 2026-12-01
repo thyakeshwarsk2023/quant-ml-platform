@@ -98,7 +98,7 @@ export const getDatabaseStatus = () =>
   API.get("/test-db", { timeout: 8000, retry: 1 });
 
 export const runBacktest = (symbol) =>
-  API.get("/run-backtest", { params: { symbol }, timeout: 12000, retry: 0 });
+  API.post("/run-backtest", null, { params: { symbol }, timeout: 12000, retry: 0 });
 
 export const getEquity = (runId) =>
   API.get(`/equity/${runId}`, { timeout: 10000, retry: 1 });
