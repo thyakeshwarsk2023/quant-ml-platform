@@ -223,10 +223,19 @@ if (FRONTEND_DIST / "assets").is_dir():
 @app.get("/{full_path:path}")
 def catch_all_spa(full_path: str, request: Request):
     index_file = FRONTEND_DIST / "index.html"
-    static_file = FRONTEND_DIST / full_path
+    dist_root = FRONTEND_DIST.resolve()
+    try:
+        static_file = (FRONTEND_DIST / full_path).resolve()
+    except (OSError, ValueError):
+        static_file = None
 
-    # Serve static files directly from dist (favicon.svg, icons.svg, etc.)
-    if full_path and static_file.is_file():
+    # Serve static files directly from dist only if strictly contained within dist_root
+    if (
+        full_path
+        and static_file is not None
+        and static_file.is_relative_to(dist_root)
+        and static_file.is_file()
+    ):
         return FileResponse(static_file)
 
     accept = request.headers.get("accept", "")
